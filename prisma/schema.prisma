@@ -1,0 +1,478 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Kullanıcı Modeli
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String   @unique
+  password  String
+  name      String?
+  bio       String?
+  avatar    String?
+  coverPhoto String?
+  theme     String   @default("dark")
+  isPrivate Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // İstatistikler
+  totalSpins    Int @default(0)
+  totalMovies   Int @default(0)
+  totalTVShows  Int @default(0)
+  streakDays    Int @default(0)
+  lastSpinDate  DateTime?
+
+  // İlişkiler
+  spins         Spin[]
+  favorites     Favorite[]
+  watchlist     WatchlistItem[]
+  followers     Follow[] @relation("UserFollowers")
+  following     Follow[] @relation("UserFollowing")
+  posts         Post[]
+  likes         Like[]
+  comments      Comment[]
+  notifications Notification[]
+  groupMembers  GroupMember[]
+  ownedGroups   Group[] @relation("GroupOwner")
+  
+  // Arkadaşlık İlişkileri
+  sentFriendRequests     Friendship[] @relation("FriendshipRequester")
+  receivedFriendRequests Friendship[] @relation("FriendshipAddressee")
+  
+  // Arkadaşlara Öneriler
+  sentRecommendations     Recommendation[] @relation("SentRecommendations")
+  receivedRecommendations Recommendation[] @relation("ReceivedRecommendations")
+  
+  // Mesajlaşma
+  sentMessages     Message[] @relation("SentMessages")
+  receivedMessages Message[] @relation("ReceivedMessages")
+
+  // Yeni: Kişisel Medya Kütüphanesi
+  mediaLibrary    MediaLibraryItem[]
+
+  // Post işlemleri
+  hiddenPosts     HiddenPost[] @relation("HiddenPosts")
+  blockedUsers    BlockedUser[] @relation("BlockedUsers")
+  blockedByUsers  BlockedUser[] @relation("BlockedByUsers")
+  reportedPosts   PostReport[] @relation("ReportedPosts")
+
+  @@map("users")
+}
+
+// Yeni: Kişisel Medya Kütüphanesi
+model MediaLibraryItem {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // TMDB Bilgileri
+  tmdbId      Int
+  title       String
+  type        String   // 'movie' | 'tv' | 'book'
+  overview    String?
+  posterPath  String?
+  backdropPath String?
+  releaseDate String?
+  voteAverage Float?
+  genres      String?  // JSON string
+  
+  // Kullanıcı Verileri
+  status      String   // 'watched' | 'reading' | 'completed' | 'plan_to_watch' | 'dropped'
+  userRating  Int?     // 1-10 arası
+  startDate   DateTime?
+  finishDate  DateTime?
+  notes       String?
+  isFavorite  Boolean  @default(false)
+  
+  // Kitap için ekstra bilgiler
+  author      String?  // Kitap yazarı
+  isbn        String?  // Kitap ISBN
+  pageCount   Int?     // Sayfa sayısı
+  currentPage Int?     // Hangi sayfada
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, tmdbId, type])
+  @@map("media_library")
+}
+
+// Çark Dönüş Kayıtları
+model Spin {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Grup Çarkı (İsteğe bağlı)
+  groupId     String?
+  group       Group?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  // Film/Dizi Bilgileri
+  tmdbId      Int
+  title       String
+  type        String   // 'movie' | 'tv'
+  overview    String?
+  posterPath  String?
+  backdropPath String?
+  releaseDate String?
+  voteAverage Float?
+  genres      String   // JSON string
+  
+  // Filtre Bilgileri
+  filters     String   // JSON string of applied filters
+  
+  // Kullanıcı Etkileşimi
+  userRating  Int?     // 1-10 arası
+  watched     Boolean  @default(false)
+  favorite    Boolean  @default(false)
+  notes       String?
+  
+  createdAt   DateTime @default(now())
+
+  @@map("spins")
+}
+
+// Favoriler
+model Favorite {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  tmdbId      Int
+  title       String
+  type        String
+  posterPath  String?
+  addedAt     DateTime @default(now())
+
+  @@unique([userId, tmdbId, type])
+  @@map("favorites")
+}
+
+// İzleme Listesi
+model WatchlistItem {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  tmdbId      Int
+  title       String
+  type        String
+  posterPath  String?
+  priority    Int      @default(0) // 0-5 arası öncelik
+  addedAt     DateTime @default(now())
+
+  @@unique([userId, tmdbId, type])
+  @@map("watchlist")
+}
+
+// Takip Sistemi
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  isAccepted  Boolean  @default(false)
+  follower    User     @relation("UserFollowers", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("UserFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([followerId, followingId])
+  @@map("follows")
+}
+
+// Arkadaşlık İlişkileri (Sosyal Medya Tarzı)
+model Friendship {
+  id          String   @id @default(cuid())
+  requesterId String   // İsteği gönderen
+  addresseeId String   // İsteği alan
+  status      String   @default("PENDING") // 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'BLOCKED'
+  
+  requester   User     @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User     @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([requesterId, addresseeId])
+  @@map("friendships")
+}
+
+// Sosyal Paylaşımlar
+model Post {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  content     String
+  type        String   // 'recommendation', 'review', 'list', 'general'
+  
+  // Film/Dizi Bilgileri (opsiyonel)
+  tmdbId      Int?
+  movieTitle  String?
+  movieType   String?
+  rating      Int?     // 1-10 arası
+  
+  // Medya bilgileri (yeni ve detaylı)
+  mediaTitle     String?
+  mediaType      String?
+  mediaImageUrl  String?
+  mediaRating    Float?
+  mediaYear      Int?
+  mediaOverview  String?
+  mediaGenres    String?  // JSON array string
+  mediaCast      String?  // JSON array string
+  mediaDirector  String?
+  mediaCreator   String?
+  mediaSeasons   Int?
+  mediaEpisodes  Int?
+  mediaRuntime   Int?
+  mediaLanguage  String?
+  mediaCountry   String?
+  mediaAuthors   String?  // JSON array string
+  mediaPublisher String?
+  mediaPageCount Int?
+  mediaIsbn      String?
+  mediaCategories String? // JSON array string
+  
+  // Post Meta
+  visibility  String   @default("public") // 'public', 'followers', 'private'
+  pinned      Boolean  @default(false)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // İlişkiler
+  likes       Like[]
+  comments    Comment[]
+  hiddenFromUsers HiddenPost[] @relation("HiddenFromUsers")
+  reports     PostReport[] @relation("PostReports")
+
+  @@map("posts")
+}
+
+// Beğeniler
+model Like {
+  id     String @id @default(cuid())
+  userId String
+  postId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@unique([userId, postId])
+  @@map("likes")
+}
+
+// Yorumlar
+model Comment {
+  id      String @id @default(cuid())
+  userId  String
+  postId  String
+  content String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("comments")
+}
+
+// Bildirimler
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  type      String   // 'follow', 'like', 'comment', 'recommendation'
+  title     String
+  message   String
+  data      String?  // JSON string for additional data
+  read      Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+// Grup Çarkı Sistemi
+model Group {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  avatar        String?
+  isPrivate     Boolean  @default(false)
+  maxMembers    Int      @default(20)
+  membersCount  Int      @default(0)
+  wheelSettings String?
+  
+  // Grup sahibi
+  ownerId       String
+  owner         User     @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // İlişkiler
+  members       GroupMember[]
+  sessions      GroupSession[]
+  spins         Spin[]
+
+  @@map("groups")
+}
+
+// Grup Üyeleri
+model GroupMember {
+  id      String @id @default(cuid())
+  userId  String
+  groupId String
+  role    String @default("member") // 'admin', 'moderator', 'member'
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group   Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  joinedAt DateTime @default(now())
+
+  @@unique([userId, groupId])
+  @@map("group_members")
+}
+
+// Grup Çarkı Oturumları
+model GroupSession {
+  id        String   @id @default(cuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  name      String
+  filters   String   // JSON string
+  status    String   @default("waiting") // 'waiting', 'active', 'completed'
+  
+  // Sonuç
+  resultTmdbId    Int?
+  resultTitle     String?
+  resultType      String?
+  resultPoster    String?
+  
+  createdAt DateTime @default(now())
+  completedAt DateTime?
+
+  // İlişkiler
+  votes     GroupVote[]
+
+  @@map("group_sessions")
+}
+
+// Grup Oylamaları
+model GroupVote {
+  id        String       @id @default(cuid())
+  sessionId String
+  userId    String
+  tmdbId    Int
+  title     String
+  type      String
+  vote      String       // 'yes', 'no', 'maybe'
+  session   GroupSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@unique([sessionId, userId, tmdbId, type])
+  @@map("group_votes")
+}
+
+// Arkadaşlara Film/Dizi Önerileri
+model Recommendation {
+  id          String   @id @default(cuid())
+  senderId    String
+  receiverId  String
+  
+  // Film/Dizi Bilgileri
+  movieId     Int
+  movieTitle  String
+  movieType   String   // 'movie' | 'tv'
+  moviePoster String?
+  movieOverview String?
+  movieRating Float?
+  
+  // Öneri Detayları
+  message     String?
+  isRead      Boolean  @default(false)
+  readAt      DateTime?
+  
+  sender      User     @relation("SentRecommendations", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver    User     @relation("ReceivedRecommendations", fields: [receiverId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+
+  @@map("recommendations")
+}
+
+// Mesajlaşma Modeli
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  content    String
+  read       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+// Gizlenmiş Postlar (Post Hiding)
+model HiddenPost {
+  id     String @id @default(cuid())
+  userId String
+  postId String
+  user   User   @relation("HiddenPosts", fields: [userId], references: [id], onDelete: Cascade)
+  post   Post   @relation("HiddenFromUsers", fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@unique([userId, postId])
+  @@map("hidden_posts")
+}
+
+// Engellenen Kullanıcılar (User Blocking)
+model BlockedUser {
+  id        String @id @default(cuid())
+  blockerId String
+  blockedId String
+  blocker   User   @relation("BlockedUsers", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User   @relation("BlockedByUsers", fields: [blockedId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@map("blocked_users")
+}
+
+// Post Raporları
+model PostReport {
+  id       String @id @default(cuid())
+  postId   String
+  userId   String
+  reason   String // 'spam', 'harassment', 'inappropriate', 'false_info', 'other'
+  details  String?
+  status   String @default("pending") // 'pending', 'reviewed', 'dismissed'
+  post     Post   @relation("PostReports", fields: [postId], references: [id], onDelete: Cascade)
+  reporter User   @relation("ReportedPosts", fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([postId, userId])
+  @@map("post_reports")
+}
